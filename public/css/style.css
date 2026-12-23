@@ -994,6 +994,11 @@ body.popup-open { overflow: hidden; }
 .article-body th { background: var(--color-bg-soft); }
 
 /* 注意書きの囲み（リッチエディタのカスタムclass: note-box） */
+.article-body .route-button { display: inline-block; }
+.article-body .route-steps li { margin-bottom: 1.6em; }
+.article-body .route-steps li p { margin: 0; }
+.article-body .route-steps img { margin-top: 0.5em; }
+
 .article-body .note-box {
   background: #FBEFE9;
   border: 1px solid #F0D5C8;

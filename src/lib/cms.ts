@@ -21,6 +21,8 @@ export interface Article {
   eyecatch?: { url: string; width?: number; height?: number };
   /** 記事本文（HTML）。表示用に整えたもの */
   body: string;
+  /** アイキャッチを一覧と共有用だけに使い、詳細ページには出さない（道案内用） */
+  hideEyecatch?: boolean;
   /** 公開日（日本時間, YYYY-MM-DD） */
   date: string;
   /** 更新日（日本時間, YYYY-MM-DD） */
@@ -47,10 +49,10 @@ function env(name: string): string {
   return value;
 }
 
-async function fetchPage(offset: number): Promise<{ contents: any[]; totalCount: number }> {
+async function fetchPage(endpoint: string, offset: number): Promise<{ contents: any[]; totalCount: number }> {
   const domain = env('MICROCMS_SERVICE_DOMAIN');
   const key = env('MICROCMS_API_KEY');
-  const url = `https://${domain}.microcms.io/api/v1/articles?limit=${LIMIT}&offset=${offset}&orders=-publishedAt`;
+  const url = `https://${domain}.microcms.io/api/v1/${endpoint}?limit=${LIMIT}&offset=${offset}&orders=-publishedAt`;
 
   let lastError: unknown;
   for (let i = 1; i <= ATTEMPTS; i++) {
@@ -70,11 +72,11 @@ async function fetchPage(offset: number): Promise<{ contents: any[]; totalCount:
   throw new Error(`記事の取得に失敗しました: ${lastError}`);
 }
 
-async function fetchAll(): Promise<any[]> {
+async function fetchAll(endpoint: string): Promise<any[]> {
   const all: any[] = [];
   let offset = 0;
   while (true) {
-    const page = await fetchPage(offset);
+    const page = await fetchPage(endpoint, offset);
     all.push(...page.contents);
     offset += LIMIT;
     if (offset >= page.totalCount) break;
@@ -142,9 +144,71 @@ function toArticle(raw: any): Article {
   };
 }
 
-const raws = await fetchAll();
+// ===== 道案内（API「guides」） =====
+// 写真と一言の入力から、記事と同じ形のページを組み立てる
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function toGuide(raw: any): Article {
+  const facility = String(raw.facility ?? '').trim();
+  const station = String(raw.station ?? '').trim();
+  const address = String(raw.address ?? '').trim();
+  const walk = raw.minutes ? `徒歩約${raw.minutes}分` : '';
+  const steps: any[] = Array.isArray(raw.steps) ? raw.steps : [];
+  const publishedAt = raw.publishedAt || raw.createdAt;
+  const revisedAt = raw.revisedAt || raw.updatedAt || publishedAt;
+
+  const items = steps.map((step, i) => {
+    const text = String(step.text ?? '').trim();
+    const alt = escapeHtml(`${facility}への道順${i + 1} ${text}`.trim());
+    const photo = step.photo?.url
+      ? `<img src="${img(step.photo.url, 'w=960&fm=webp')}" alt="${alt}" width="${step.photo.width}" height="${step.photo.height}" loading="lazy" decoding="async">`
+      : '';
+    return `<li><p>${escapeHtml(text).replace(/\r?\n/g, '<br>')}</p>${photo}</li>`;
+  });
+
+  const mapUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${facility} ${address}`.trim())}`;
+  const info = [
+    ['最寄り駅・出口', station],
+    ['徒歩', walk.replace('徒歩', '')],
+    ['住所', address],
+  ]
+    .filter(([, value]) => value)
+    .map(([label, value]) => `<tr><th>${label}</th><td>${escapeHtml(value)}</td></tr>`)
+    .join('');
+
+  const body = [
+    `<div class="table-scroll route-summary"><table><tbody>${info}</tbody></table></div>`,
+    `<p><a class="btn-outline route-button" href="${mapUrl}" target="_blank" rel="noopener">Googleマップで経路を見る</a></p>`,
+    `<h2>道順</h2>`,
+    `<ol class="route-steps">${items.join('')}</ol>`,
+  ].join('');
+
+  // 一覧と共有用の画像は、最後の写真（目的地）を使う
+  const lastPhoto = [...steps].reverse().find((s) => s.photo?.url)?.photo;
+
+  return {
+    id: String(raw.id),
+    title: walk ? `${facility}への行き方（${station}から${walk}）` : `${facility}への行き方（${station}から）`,
+    kind: '道案内',
+    description: `${station}から${facility}までの道順を、写真付きで案内します。${walk ? `${walk}です。` : ''}`,
+    eyecatch: lastPhoto,
+    hideEyecatch: true,
+    body,
+    date: jstDate(publishedAt),
+    updated: jstDate(revisedAt),
+    publishedAt,
+    revisedAt,
+  };
+}
+
+const [articleRaws, guideRaws] = await Promise.all([fetchAll('articles'), fetchAll('guides')]);
 
 /** 公開日の新しい順 */
-export const articles: Article[] = raws.map(toArticle);
+export const articles: Article[] = [...articleRaws.map(toArticle), ...guideRaws.map(toGuide)].sort(
+  (a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt),
+);
 
 console.log(`[cms] articles ${articles.length}`);

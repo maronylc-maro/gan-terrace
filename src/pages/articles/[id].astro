@@ -66,7 +66,7 @@ const jsonLd = isPage
       </header>
 
       {
-        article.eyecatch && (
+        article.eyecatch && !article.hideEyecatch && (
           <img
             class="article-eyecatch"
             src={img(article.eyecatch.url, 'w=960&fm=webp')}
