@@ -33,6 +33,14 @@ const nav = [
 <html lang="ja">
   <head>
     <meta charset="UTF-8" />
+    <script is:inline>
+      try {
+        const ga = new URLSearchParams(location.search).get('ga');
+        if (ga === 'off') localStorage.setItem('gaOff', '1');
+        if (ga === 'on') localStorage.removeItem('gaOff');
+        if (localStorage.getItem('gaOff')) window['ga-disable-G-KZ60T3ENWY'] = true;
+      } catch (e) {}
+    </script>
     <script is:inline async src="https://www.googletagmanager.com/gtag/js?id=G-KZ60T3ENWY"></script>
     <script is:inline>
       window.dataLayer = window.dataLayer || [];
